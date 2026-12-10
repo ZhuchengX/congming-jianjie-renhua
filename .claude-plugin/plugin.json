@@ -1,7 +1,7 @@
 {
   "name": "congming-jianjie-renhua",
-  "version": "1.0.0",
-  "description": "聪明简洁的人话：照《聪明简洁的沟通》一书的规则写中文：写完 .md、.txt、.html 自动查标题、导言、为什么重要和长度，本轮结束前提醒复核。",
+  "version": "1.1.0",
+  "description": "聪明简洁的人话：照《聪明简洁的沟通》一书的规则写中文：写完 .md、.txt、.html 自动查标题、导言、为什么重要和长度；发给人的回复写完也查一遍，有毛病当场重写；本轮结束前提醒复核。",
   "author": {
     "name": "ZhuchengX"
   },

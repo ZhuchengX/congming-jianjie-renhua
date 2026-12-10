@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
-"""Claude Code 全局 hook：写完给人读的文字文件后，按《聪明简洁的沟通》检查，并在本轮结束前提醒复核。
+"""Claude Code 全局 hook：写完给人读的文字文件、或要把回复发给人时，按《聪明简洁的沟通》检查，并在本轮结束前提醒复核。
 
-[INPUT]: stdin 的 hook JSON；lib.sbconfig、lib.rules；状态文件 <状态目录>/<session_id>.json；改动前快照 <状态目录>/snap/
-[OUTPUT]: pre → 不输出；post → PostToolUse 的 additionalContext（最多 10 行）；stop → {"decision":"block","reason":…}（每批一次）
+[INPUT]: stdin 的 hook JSON；lib.sbconfig、lib.rules、lib.reply；状态文件 <状态目录>/<session_id>.json；改动前快照 <状态目录>/snap/；
+         Stop 时读会话记录（transcript_path）的末尾
+[OUTPUT]: pre → 不输出；post → PostToolUse 的 additionalContext（最多 10 行）；
+          prompt → UserPromptSubmit 的 additionalContext（一句提醒）；
+          stop → {"decision":"block","reason":…}（文件复核和回复检查合成一条，每轮最多一次）或 {"systemMessage":…}（reply_check=remind）
 [POS]: hooks 的唯一入口；插件装法由 hooks/hooks.json 挂上，install.sh 装法写进 settings.json；
-       都挂到 PreToolUse 与 PostToolUse（Write|Edit|MultiEdit|Bash）和 Stop
+       都挂到 PreToolUse 与 PostToolUse（Write|Edit|MultiEdit|Bash）、UserPromptSubmit 和 Stop；不挂 SubagentStop（子 agent 不查回复）
 [PROTOCOL]: 变更时更新此头部，然后检查 README.md
 
-用法：python3 sb_hook.py pre|post|stop  < hook-json
+用法：python3 sb_hook.py pre|post|prompt|stop  < hook-json
 任何异常都静默退出 0，错误记进 <状态目录>/errors.log，不打断正常工作。
 关闭：环境变量 CONGMING_JIANJIE_RENHUA=off，或建空文件 ~/.claude/.congming-jianjie-renhua-off（旧名的环境变量和文件照样认）。
 状态目录：默认 ~/.cache/congming-jianjie-renhua（只有旧目录 ~/.cache/smart-brevity 时照样用旧的）；
           环境变量 CONGMING_JIANJIE_RENHUA_STATE_DIR 可改（旧名照样认）。
 同一事件挂了两份（settings.json 一份、插件一份）时，第二份直接退出：Claude Code 不替这两处去重。
 
-三件事怎么做：
+回复检查（stop、prompt）：只在有人在看的会话里做（CLAUDE_CODE_SESSION_ATTENDED=0 或 sdk 入口不做，见 lib/reply.py）；
+  只有 H3（全文太长）时默认不拦，在状态里记 reply_carry，下一次 prompt 带半句提醒后清掉（reply_total_mode）；
+  这条回复先取 payload 的 last_assistant_message，没有就读会话记录末尾；stop_hook_active 为真时不查（每轮最多拦一次）；
+  每次检查记一行到 <状态目录>/reply.log（只记字数、代码、来源，不记回复原文）。
+
+文件检查三件事怎么做：
   只认本会话写的文件：pre 记下这次 Bash 的开始时间，post 只认这之后改过的文件；
       没装 pre（旧安装）时，只认命令里写明的输出目标（> 文件、tee、cp/mv 的目标、-o）。
   只报这次改动新出现的 ⚠：pre 给要改的文件拍一张「改动前」的提醒指纹，post 和它比；
@@ -46,6 +54,16 @@ KEEP_DAYS = 7
 DUP_KEEP, DUP_SHORT = 600, 10  # 去重窗口：带 tool_use_id 的调用认 10 分钟，没有的（如 Stop）只认 10 秒
 DUP_FIELDS = ("session_id", "hook_event_name", "tool_name", "tool_input", "tool_use_id", "agent_id",
               "stop_hook_active", "transcript_path", "last_assistant_message")
+# pre、post 用和 1.0.0 一样的去重字段：旧版挂在 settings.json、新版是插件时照样只查一次。
+# prompt、stop 多一个字段：两份 1.1.0 之间照样去重；1.0.0 的 Stop 不会把回复检查吞掉
+# （两份 Stop 共用状态文件，谁先跑谁清掉待复核的文件，文件复核不会出两遍）。
+DUP_EXTRA = {"prompt": ("prompt",), "stop": ("prompt",)}
+MODES = ("pre", "post", "prompt", "stop")
+REPLY_OFF = ("off", "0", "false", "no", "none")
+REMIND = ("[%s] 这轮最后发给人的那条回复：先说结果，一句导言，「为什么重要」一句，其余短条目；"
+          "写给 agent 的消息、任务单、提示词不用。")
+CARRY_NOTE = "上一条回复 %d 字，超过 %d：这轮只留他要的，其余放进文件。"
+CARRY_KEEP = 86400  # 带到下一轮的提醒，一天没用到就丢
 OFF_FILES = ("~/.claude/." + NAME + "-off", "~/.claude/." + LEGACY_NAME + "-off")  # 后一个是旧名，照样认
 BASH_KEEP = 86400  # 没等到 post 的开始时间记录，一天后清掉
 OUTPUT_DIRS = {"out", "output", "outputs", "dist", "build", "site", "_site", "public", "html", "docs"}
@@ -102,6 +120,20 @@ def _log(err, trace=True):
         pass
 
 
+def _log_reply(rec):
+    """回复检查记一行（不记原文），方便事后看拦了多少、payload 里有没有回复原文、环境变量读没读到。"""
+    try:
+        os.makedirs(state_dir(), exist_ok=True)
+        path = os.path.join(state_dir(), "reply.log")
+        if os.path.exists(path) and os.path.getsize(path) > 500000:
+            os.replace(path, path + ".1")
+        rec = dict(rec, t=time.strftime("%Y-%m-%d %H:%M:%S"))
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def _log_bad_patterns():
     while BAD_PATTERNS:
         pat, err = BAD_PATTERNS.pop(0)
@@ -147,7 +179,8 @@ def call_key(payload):
 def already_ran(mode, payload):
     """同一事件的同一份输入已经处理过（另一份挂法先跑了）时返回 True；否则记下并返回 False。"""
     now = time.time()
-    raw = json.dumps([mode] + [payload.get(k) for k in DUP_FIELDS], ensure_ascii=False, sort_keys=True, default=str)
+    fields = DUP_FIELDS + DUP_EXTRA.get(mode, ())
+    raw = json.dumps([mode] + [payload.get(k) for k in fields], ensure_ascii=False, sort_keys=True, default=str)
     key = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
     keep = DUP_KEEP if payload.get("tool_use_id") else DUP_SHORT
     with locked_state(payload.get("session_id")) as state:
@@ -470,9 +503,12 @@ def do_post(payload, cfg):
     return "\n".join([head] + body + [tail])
 
 
-def build_reason(pending):
-    lines = ["[%s] 本轮写了 %d 个给人读的文字文件，改动里新出现了 ⚠ 提醒（改动前就有的不算）。结束前按《聪明简洁的沟通》复核（规则：%s）："
-             % (DISPLAY, len(pending), RULES_PATH)]
+FILE_TAIL = "复核只改文件：不重发消息，不重跑推送、上传或同步。改完直接给最终回复；本提醒每批只出现一次。"
+
+
+def _file_lines(pending):
+    lines = ["本轮写了 %d 个给人读的文字文件，改动里新出现了 ⚠ 提醒（改动前就有的不算）。结束前按《聪明简洁的沟通》复核（规则：%s）："
+             % (len(pending), RULES_PATH)]
     for i, (path, rec) in enumerate(pending[:MAX_STOP_FILES], 1):
         who = ("（子 agent 写）" if rec.get("agent") else "") + ("" if rec.get("explicit", True) else "（Bash 扫到）")
         lines.append("%d. %s%s — %s" % (i, path, who, rec.get("summary", "")))
@@ -484,12 +520,130 @@ def build_reason(pending):
         "不改：用户亲手写的原文（只可调排版）、签署版法律文本、原始记录与引文、标明不可改的条文原句；项目已有固定模板时按模板"
         "（可在文件开头写 %s: skip 代码 关掉某几条）。中间稿、数据表、代码说明：回一句「跳过：原因」。" % NAME,
         "标「Bash 扫到」的文件若不是本会话写的，回「跳过：非本会话所写」，不改。",
-        "复核只改文件：不重发消息，不重跑推送、上传或同步。改完直接给最终回复；本提醒每批只出现一次。",
     ]
-    return "\n".join(lines)
+    return lines
 
 
-def do_stop(payload):
+REPLY_TAIL = ("只把这条回复按聪明简洁重写一遍再发：先说结果、一句导言、「为什么重要」一句、其余短条目；"
+              "不重跑工具、不重发消息、不再调用收尾或总结类工具。"
+              "如果这条本来是写给 agent 的，或用户要的就是完整讲解，回一句「跳过：原因」。")
+
+
+def build_reason(pending, reply=None):
+    """拦下时的话：只有文件、只有回复、两样都有（合成一条，分两节）。reply 是回复检查的提醒列表。"""
+    if pending and not reply:
+        return "\n".join(["[%s] " % DISPLAY + _file_lines(pending)[0]] + _file_lines(pending)[1:] + [FILE_TAIL])
+    rlines = ["- " + m for m in reply]
+    if not pending:
+        return "\n".join(["[%s] 这条回复发给人之前，按《聪明简洁的沟通》查出（规则：%s）：" % (DISPLAY, RULES_PATH)]
+                         + rlines + [REPLY_TAIL + "本提醒每轮只出现一次。"])
+    fl = _file_lines(pending)
+    return "\n".join(
+        ["[%s] 结束前做两件事（本提醒每轮只出现一次）。" % DISPLAY, "一、文件复核：" + fl[0]] + fl[1:]
+        + ["二、这条回复（按《聪明简洁的沟通》查出）："] + rlines
+        + ["顺序：先改文件（只改文件：不重发消息，不重跑推送、上传或同步），再把这条回复按聪明简洁重写一遍发出："
+           "先说结果、一句导言、「为什么重要」一句、其余短条目；不再调用收尾或总结类工具。"
+           "文件或回复不该改的，各回一句「跳过：原因」（回复本来是写给 agent 的，或用户要的就是完整讲解）。"])
+
+
+def reply_mode(cfg):
+    """reply_check：block（默认）| remind | off。写 false、0、no 也算 off；认不出的值按 block。"""
+    val = cfg.get("reply_check", "block")
+    if val is False or str(val).strip().lower() in REPLY_OFF:
+        return "off"
+    return "remind" if str(val).strip().lower() == "remind" else "block"
+
+
+def _is_agent(payload):
+    return bool(payload.get("agent_id") or payload.get("agent_type")) or payload.get("hook_event_name") == "SubagentStop"
+
+
+def get_reply(payload, cfg):
+    """这条回复：先用 payload 的 last_assistant_message，没有就读会话记录末尾。返回 (文字, 这一轮从哪来, 文字来源)。"""
+    from lib.reply import entries_reversed, final_reply, read_tail
+
+    text = payload.get("last_assistant_message")
+    src = "payload" if isinstance(text, str) and text.strip() else ""
+    if not src:
+        text = ""
+    origin = ""
+    path = payload.get("transcript_path")
+    if isinstance(path, str) and path and os.path.isfile(os.path.expanduser(path)):
+        try:
+            lines = read_tail(os.path.expanduser(path), int(cfg.get("reply_tail_bytes", 4000000)))
+            from_log, origin = final_reply(entries_reversed(lines))
+        except (OSError, ValueError) as err:
+            _log(err)
+            from_log = ""
+        if not src and from_log.strip():
+            text, src = from_log, "transcript"
+    return text, origin, src or "none"
+
+
+def reply_cfg(payload, cfg):
+    """回复检查用的配置：通用配置叠上会话工作目录往上找到的项目配置。"""
+    return config_for(os.path.join(payload.get("cwd") or os.getcwd(), ".reply"), cfg)
+
+
+def check_reply(payload, cfg):
+    """回复检查：返回 dict（finds [(代码, 一句话)]、mode 拦/提示/关、total_mode、units 全文字数、max 全文上限）。
+    stop_hook_active、子 agent、没人看的会话、跳过名单里的来处都不查（finds 为空）。"""
+    from lib.reply import decide, findings_from, human_session, measure_reply, total_mode
+
+    rcfg = reply_cfg(payload, cfg)
+    res = {"finds": [], "mode": reply_mode(rcfg), "total_mode": total_mode(rcfg), "units": 0,
+           "max": rcfg.get("reply_total_max", 600)}
+    sid = str(payload.get("session_id") or "")[:8]
+    if res["mode"] == "off" or payload.get("stop_hook_active") or _is_agent(payload):
+        return res
+    if not human_session():
+        _log_reply({"sid": sid, "action": "skip", "why": "env", "attended": os.environ.get("CLAUDE_CODE_SESSION_ATTENDED"),
+                    "entrypoint": os.environ.get("CLAUDE_CODE_ENTRYPOINT")})
+        return res
+    text, origin, src = get_reply(payload, rcfg)
+    rec = {"sid": sid, "src": src, "origin": origin or "?"}
+    if origin and origin in (rcfg.get("reply_skip_origins") or []):
+        _log_reply(dict(rec, action="skip", why="origin"))
+        return res
+    m = measure_reply(text, rcfg)
+    skip, finds = findings_from(m, rcfg)
+    res.update(finds=finds, units=int(round(m["total"])))
+    action, _ = decide(finds, res["total_mode"])
+    if res["mode"] == "remind" and action != "pass":
+        action = "remind"
+    rec.update(units=res["units"], codes=[c for c, _ in finds])
+    _log_reply(dict(rec, action=("skip" if skip else action), why=skip or ""))
+    return res
+
+
+def take_carry(session_id, now=None):
+    """取出上一轮带过来的提醒并清掉；超过一天的直接丢。"""
+    now = time.time() if now is None else now
+    with locked_state(session_id) as state:
+        carry = state.pop("reply_carry", None)
+    if not isinstance(carry, dict) or now - float(carry.get("ts") or 0) > CARRY_KEEP:
+        return None
+    return carry
+
+
+def do_prompt(payload, cfg):
+    """每次提交时提醒一句：这轮最后发给人的回复按聪明简洁写。"""
+    from lib.reply import human_session, is_agent_prompt
+
+    cfg = reply_cfg(payload, cfg)
+    if reply_mode(cfg) == "off" or _is_agent(payload) or not human_session():
+        return ""
+    if is_agent_prompt(payload.get("prompt"), cfg):
+        return ""
+    carry = take_carry(payload.get("session_id"))
+    note = CARRY_NOTE % (int(carry.get("chars") or 0), int(carry.get("max") or 0)) if carry else ""
+    if cfg.get("reply_remind", True):
+        return (REMIND % DISPLAY) + (" " + note if note else "")
+    return "[%s] %s" % (DISPLAY, note) if note else ""
+
+
+def stop_output(payload, cfg=None):
+    """Stop 的输出（dict）：要拦就有 decision/reason；reply_check=remind 时回复的提示放 systemMessage；不用说话时返回 {}。"""
     now = time.time()
     with locked_state(payload.get("session_id")) as state:
         files = state["files"]
@@ -498,9 +652,35 @@ def do_stop(payload):
             rec["pending"] = False
             rec.pop("base", None)  # 下一批从现在的样子重新算起
         state["bash"] = {k: v for k, v in state["bash"].items() if isinstance(v, (int, float)) and now - v < BASH_KEEP}
-    if payload.get("stop_hook_active") or not pending:
-        return ""
-    return build_reason(pending)
+    if payload.get("stop_hook_active"):
+        return {}
+    if cfg is None:
+        cfg = load_config()
+    from lib.reply import decide
+
+    res = {"finds": [], "mode": "off", "total_mode": "carry"}
+    try:
+        res = check_reply(payload, cfg)
+    except Exception as err:  # noqa: BLE001  回复检查出错不影响文件复核
+        _log(err)
+    action, finds = decide(res["finds"], res["total_mode"])
+    reply = [msg for _, msg in finds]
+    out = {}
+    if reply and res["mode"] == "remind":
+        out["systemMessage"] = "[%s] 这条回复：%s（只提示，不拦）" % (DISPLAY, "；".join(reply))
+        reply = []
+    elif action == "carry":  # 只有全文太长：不拦，下一次提交时提醒
+        with locked_state(payload.get("session_id")) as state:
+            state["reply_carry"] = {"chars": res["units"], "max": res["max"], "ts": now}
+        reply = []
+    if pending or reply:
+        out.update(decision="block", reason=build_reason(pending, reply))
+    return out
+
+
+def do_stop(payload, cfg=None):
+    """要拦时返回拦下的话，否则空串。"""
+    return stop_output(payload, cfg).get("reason", "")
 
 
 def prune():
@@ -521,7 +701,7 @@ def main(argv):
         payload = json.loads(raw) if raw.strip() else {}
         if not isinstance(payload, dict) or is_off():
             return 0
-        if mode in ("pre", "post", "stop") and already_ran(mode, payload):
+        if mode in MODES and already_ran(mode, payload):
             return 0
         if mode == "pre":
             do_pre(payload, load_config())
@@ -530,11 +710,16 @@ def main(argv):
             if text:
                 out = {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}
                 print(json.dumps(out, ensure_ascii=False))
+        elif mode == "prompt":
+            text = do_prompt(payload, load_config())
+            if text:
+                out = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}
+                print(json.dumps(out, ensure_ascii=False))
         elif mode == "stop":
-            reason = do_stop(payload)
+            out = stop_output(payload, load_config())
             prune()
-            if reason:
-                print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+            if out:
+                print(json.dumps(out, ensure_ascii=False))
         _log_bad_patterns()
     except Exception as err:  # noqa: BLE001  hook 必须静默，不能打断工作
         _log(err)

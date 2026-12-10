@@ -1,5 +1,5 @@
 {
-  "description": "聪明简洁的人话：写完 .md、.txt、.html 后按《聪明简洁的沟通》检查，本轮结束前提醒复核",
+  "description": "聪明简洁的人话：写完 .md、.txt、.html 后按《聪明简洁的沟通》检查；每次提交时提醒一句，回复写完再查一遍，有毛病当场重写；本轮结束前提醒复核",
   "hooks": {
     "PreToolUse": [
       {
@@ -14,6 +14,13 @@
         "matcher": "Write|Edit|MultiEdit|Bash",
         "hooks": [
           { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/sb_hook.py\" post", "timeout": 15 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/sb_hook.py\" prompt", "timeout": 5 }
         ]
       }
     ],

@@ -79,15 +79,17 @@ class ManifestTest(unittest.TestCase):
     def test_hooks_json_matches_install_sh(self):
         d = read_json("hooks", "hooks.json")
         self.assertIn("hooks", d)  # 要有外层 "hooks" 键
-        self.assertEqual(sorted(d["hooks"]), ["PostToolUse", "PreToolUse", "Stop"])
+        self.assertEqual(sorted(d["hooks"]), ["PostToolUse", "PreToolUse", "Stop", "UserPromptSubmit"])
         with open(os.path.join(ROOT, "install.sh"), encoding="utf-8") as fh:
             install = fh.read()
-        for event, mode in (("PreToolUse", "pre"), ("PostToolUse", "post"), ("Stop", "stop")):
+        for event, mode in (("PreToolUse", "pre"), ("PostToolUse", "post"), ("UserPromptSubmit", "prompt"), ("Stop", "stop")):
             groups = d["hooks"][event]
             self.assertEqual(len(groups), 1)
-            if event != "Stop":
+            if event in ("PreToolUse", "PostToolUse"):
                 self.assertEqual(groups[0]["matcher"], "Write|Edit|MultiEdit|Bash")
                 self.assertIn('"matcher": "%s"' % groups[0]["matcher"], install)
+            else:
+                self.assertNotIn("matcher", groups[0])
             (h,) = groups[0]["hooks"]
             self.assertEqual(h["type"], "command")
             self.assertEqual(h["command"], 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/sb_hook.py" %s' % mode)
@@ -337,7 +339,7 @@ class LegacyNamesTest(Sandbox):
         with open(settings, encoding="utf-8") as fh:
             text = fh.read()
         self.assertNotIn("smart-brevity", text)  # 旧条目已换掉
-        self.assertEqual(text.count("sb_hook.py"), 3)
+        self.assertEqual(text.count("sb_hook.py"), 4)
 
     @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "需要 jq")
     def test_install_in_skills_dir_notes_plugin(self):

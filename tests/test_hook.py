@@ -323,7 +323,7 @@ class HookTest(unittest.TestCase):
             self.assertEqual(res.stdout.strip(), "")
 
     @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "需要 jq")
-    def test_install_adds_three_hooks_and_uninstall_removes_them(self):
+    def test_install_adds_four_hooks_and_uninstall_removes_them(self):
         settings = os.path.join(self.work, "settings.json")
         with open(settings, "w", encoding="utf-8") as fh:
             json.dump({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "other"}]}]}}, fh)
@@ -332,7 +332,7 @@ class HookTest(unittest.TestCase):
             subprocess.run(["bash", os.path.join(ROOT, "install.sh")], env=env, capture_output=True, check=True, timeout=30)
         with open(settings, encoding="utf-8") as fh:
             hooks = json.load(fh)["hooks"]
-        for event, mode in (("PreToolUse", "pre"), ("PostToolUse", "post"), ("Stop", "stop")):
+        for event, mode in (("PreToolUse", "pre"), ("PostToolUse", "post"), ("UserPromptSubmit", "prompt"), ("Stop", "stop")):
             cmds = [h["command"] for e in hooks[event] for h in e["hooks"] if "sb_hook.py" in h["command"]]
             self.assertEqual(len(cmds), 1, event)
             self.assertTrue(cmds[0].endswith(" " + mode), event)

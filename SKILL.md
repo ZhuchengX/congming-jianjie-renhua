@@ -1,6 +1,6 @@
 ---
 name: congming-jianjie-renhua
-description: 聪明简洁的人话：照《聪明简洁的沟通》（Smart Brevity）一书的完整链路写和改给人读的中文：先定一个读者和一件事 → 标题 12 字内、说结果 → 一句导言 → 「为什么重要：」一句 → 点题词加短条目 → 查正确、连贯、人性 → 删到停。书里的字数上限是英文词，本 skill 已换算成汉字。写或改任何给人读的文字时使用：通知、群发消息、邮件、周报、会议文档、汇报、章程、手册、说明、推文、README、给别人看的长回复；用户说「聪明简洁」「说人话」「Smart Brevity」「写短点」「抓重点」「按那本书改」时也用。写完跑 check.py；自动检查 hook 会在写完 .md/.txt/.html 后再查一遍。
+description: 聪明简洁的人话：照《聪明简洁的沟通》（Smart Brevity）一书的完整链路写和改给人读的中文：先定一个读者和一件事 → 标题 12 字内、说结果 → 一句导言 → 「为什么重要：」一句 → 点题词加短条目 → 查正确、连贯、人性 → 删到停。书里的字数上限是英文词，本 skill 已换算成汉字。写或改任何给人读的文字时使用：通知、群发消息、邮件、周报、会议文档、汇报、章程、手册、说明、推文、README、给别人看的长回复；用户说「聪明简洁」「说人话」「Smart Brevity」「写短点」「抓重点」「按那本书改」时也用。写完跑 check.py；自动检查 hook 会在写完 .md/.txt/.html 后再查一遍，给人的回复发出去前也查一遍。
 ---
 
 # 聪明简洁的人话
@@ -113,7 +113,7 @@ description: 聪明简洁的人话：照《聪明简洁的沟通》（Smart Brev
 3. **原始记录、逐字稿、引文：** 照原样。
 4. **标明不可改的条文原句：** 只在外面加导言和点题；正文的改动建议列成表，交作者拍板。
 5. **项目已有固定模板：** 按模板；本 skill 只管模板没规定的部分。
-6. **分工：** 本 skill 管结构（标题、导言、为什么重要、点题、长度）。句子层面的删改用 effective-writing-skill，去 AI 腔用 humanizer-zh，英文用 simple-english。会话里的回复格式规则管聊天回复，本 skill 管文件里的成稿。
+6. **分工：** 本 skill 管结构（标题、导言、为什么重要、点题、长度），管两样：写进文件的成稿、发给人的那条回复；不管 agent 之间的消息、任务单、提示词、workflow。句子层面的删改用 effective-writing-skill，去 AI 腔用 humanizer-zh，英文用 simple-english。
 
 ## 九、写完必做
 
@@ -138,3 +138,13 @@ python3 "${CLAUDE_SKILL_DIR}/check.py" 文件路径
 - **何时拦：** 本轮结束前还有带新 ⚠ 的文件，拦一次，列出文件，要求按链路复核或回一句「跳过：原因」。每批只拦一次。
 - **不查：** 英文为主的文件（汉字不到一半）、`.claude/`、`.git/`、临时目录、CLAUDE.md、MEMORY.md、原文、逐字稿、raw 目录、语音转写、OCR、备份、给模型的提示词等，见 config.json 的 exclude。本机专用的排除写进 `~/.config/congming-jianjie-renhua/config.local.json`；某个项目自己的规则写进项目里的 `.congming-jianjie-renhua.json`（旧名 `.smart-brevity.json` 照样认）。
 - **关闭：** `export CONGMING_JIANJIE_RENHUA=off`，或 `touch ~/.claude/.congming-jianjie-renhua-off`（旧名照样认）；插件装法用 `/plugin` 停用，install.sh 装法跑 `uninstall.sh`。
+
+## 十一、发给人的回复（hook）
+
+- **写之前：** 每次提交时提醒一句：这轮最后发给人的那条回复先说结果、一句导言、「为什么重要」一句、其余短条目；写给 agent 的消息、任务单、提示词不用。
+- **发之前：** 本轮结束（Stop）时取最后一条助手消息，查 4 条：开头一段超 80 字（H1）、有一段正文超 100 字（H2）、全文超 600 字（H3，不计代码和表格）、开场或结尾客套（H4）。
+- **拦：** H1、H2、H4 有一条就拦一次（H3 也中时一起列），要求只把这条回复重写一遍。本来是写给 agent 的、或用户要的就是完整讲解，回一句「跳过：原因」。
+- **只有 H3：** 不拦。下一次提交时在提醒后面加半句「上一条回复 N 字，超过 600：这轮只留他要的」，用一次就清。
+- **不查：** 不到 200 字的、英文为主的、主要是代码的；子 agent（不挂 SubagentStop）；没人看的会话（`CLAUDE_CODE_SESSION_ATTENDED=0`，或没有这个变量而入口是 sdk，如 `claude -p`）；拦过一次之后的重写（每轮最多拦一次）。
+- **注意：** Stop 时回复已经显示给人了，拦下后人会看到第二条、改好的回复；真正让第一条就写好的是「写之前」那句提醒。
+- **关闭或只提示：** 在 `~/.config/congming-jianjie-renhua/config.local.json` 写 `{"reply_check": "off"}`（不查也不提醒）或 `"remind"`（只给人看一行提示，不拦）；只关提交时那句提醒写 `{"reply_remind": false}`（上一条太长的半句照样带）；全文太长也要拦写 `{"reply_total_mode": "block"}`，不查写 `"off"`。阈值和标定数字见 `references/checks.md`。
