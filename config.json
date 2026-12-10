@@ -1,0 +1,157 @@
+{
+  "_说明": "聪明简洁的人话（congming-jianjie-renhua）的通用配置。本机专用的排除路径写进用户级 ~/.config/congming-jianjie-renhua/config.local.json（插件装法用它）或 skill 目录的 config.local.json（列表追加、不进仓库）；某个项目自己的规则写进项目里的 .congming-jianjie-renhua.json（从文件所在目录往上找；旧名照样认）。字数口径见 references/units-and-gaps.md：汉字记 1，英文词记 en_word_factor。",
+  "version": 1,
+  "en_word_factor": 1.3,
+  "text_extensions": [".md", ".markdown", ".txt", ".html", ".htm"],
+  "min_visible_chars": 80,
+  "max_file_bytes": 2000000,
+  "_optout_markers": "文件开头单独一行写这些标记就整篇跳过；改名前的旧标记在代码里照样认",
+  "optout_markers": ["congming-jianjie-renhua: off"],
+  "data_ratio_skip": 0.9,
+  "html_number_skip": 0.15,
+  "min_han_share": 0.5,
+  "_agent_files": "子 agent 写的文件：remind = 照常在主会话结束前提醒；skip = 只记录、不提醒",
+  "agent_files": "remind",
+
+  "thresholds": {
+    "title_target": 8,
+    "title_warn": 12,
+    "lede_warn": 30,
+    "why_window": 600,
+    "why_min_total": 200,
+    "why_max_sentences": 2,
+    "core_warn": 300,
+    "sentence_info": 50,
+    "para_sentences_warn": 3,
+    "para_units_warn": 150,
+    "total_info": 1600,
+    "axiom_min_total": 600,
+    "bold_ratio_info": 0.3,
+    "no_bold_min_total": 300,
+    "emoji_per_100_info": 3,
+    "enum_min_items": 3,
+    "min_section_units": 40,
+    "max_examples": 3,
+    "html_title_max": 80
+  },
+
+  "_rule_off": "按路径关掉某几条检查，给固定模板生成的页面用。每条：{\"path\": 路径正则, \"codes\": [\"W1\", \"C1\"], \"why\": 原因}；也可在文件开头写 congming-jianjie-renhua: skip W1 C1（旧写法照样认）",
+  "rule_off": [],
+
+  "_页码": "每条阈值对应的书页（繁体中文版）；数字已按 1 个英文词 ≈ 1.3 个汉字换算",
+  "refs": {
+    "title": "p34 p79 p82 p224",
+    "title_vague": "p43 p86 p227",
+    "lede": "p34 p66 p88 p95 p224",
+    "lede_question": "p66",
+    "opener": "p72 p91",
+    "lede_repeat": "p95",
+    "why": "p98 p103 p224",
+    "core": "p49 p104 p141",
+    "para": "p110",
+    "sentence": "经验值，书里没有",
+    "bold": "p109 p115 p157",
+    "emoji": "p123 p124",
+    "total": "p141",
+    "axioms": "p101 p102 p225",
+    "enum": "p109"
+  },
+
+  "why_labels": ["为什么重要", "為什麼重要", "为何重要", "为什么要紧", "why it matters", "why this matters"],
+
+  "axioms": [
+    "为什么重要", "為什麼重要", "为何重要",
+    "下一步", "结论", "結論", "关键数据", "關鍵數據", "关键数字",
+    "背景", "背景故事", "扩大视野", "擴大視野", "后续", "后续发展", "後續發展",
+    "快速了解", "我们看到什么", "我們看到什麼", "我们听到什么", "我們聽到什麼",
+    "见微知著", "見微知著", "综观全览", "綜觀全覽", "弦外之音",
+    "运作方式", "運作方式", "怎么做", "一个动作", "要点", "风险", "例外",
+    "了解更多", "深入了解",
+    "the big picture", "between the lines", "what's next", "the bottom line", "by the numbers", "go deeper"
+  ],
+  "more_labels": ["了解更多", "深入了解", "go deeper"],
+
+  "vague_title": {
+    "starts": ["关于"],
+    "ends": ["通知", "情况", "说明", "事宜", "更新", "进展", "汇报", "总结", "最新消息", "近况", "简报"]
+  },
+
+  "openers": ["您好", "你好", "大家好", "各位好", "希望你一切都好", "希望您一切都好", "打扰一下", "不好意思打扰", "我知道你很忙", "我知道您很忙", "特此", "现将", "兹"],
+
+  "meta_line": "^(版本|版次|日期|生效|生效日|更新|最后更新|修订|作者|出处|来源|状态|适用|适用范围|发布|编号|密级|字数|阅读时间)\\s*[:：]",
+
+  "weak_words": {
+    "K1": {
+      "level": "warn",
+      "label": "「可能」类模糊词",
+      "brief": "可能类",
+      "fix": "写清已定、在考虑、担心还是预计",
+      "ref": "p117 p118",
+      "patterns": ["(?<!不)(?<!没)(?<!尽)可能(?!性)", "或许", "也许", "大概", "似乎", "好像", "或将", "有望", "兴许"]
+    },
+    "K2": {
+      "level": "info",
+      "label": "虚化动词",
+      "fix": "直接用动词：进行讨论→讨论",
+      "ref": "p114 p118",
+      "patterns": ["进行(?=[\\u4e00-\\u9fff]{2})", "加以", "予以", "作出(?=[\\u4e00-\\u9fff]{2})", "开展(?=[\\u4e00-\\u9fff]{2})"]
+    },
+    "K3": {
+      "level": "info",
+      "label": "程度副词",
+      "fix": "删掉，或换成数字",
+      "ref": "p95 p116",
+      "patterns": ["非常", "十分", "极其", "极为", "相当(?!于)", "颇为", "尤为", "确实", "其实", "基本上", "一定程度上"]
+    },
+    "K4": {
+      "level": "info",
+      "label": "套话",
+      "fix": "删；总结句换成点题词「结论：」",
+      "ref": "p72 p102 p116 p117",
+      "patterns": ["众所周知", "值得注意的是", "需要指出的是", "值得一提的是", "不难看出", "毋庸置疑", "总而言之", "综上所述", "总的来说", "换句话说", "简单来说", "事实上", "在此基础上"]
+    },
+    "K5": {
+      "level": "info",
+      "label": "行话",
+      "fix": "换成大白话",
+      "ref": "p62 p82 p116 p117",
+      "patterns": ["赋能", "抓手", "闭环", "打通", "拉通", "拉齐", "颗粒度", "底层逻辑", "顶层设计", "组合拳", "方法论", "心智", "触达", "反哺", "倒逼", "加持", "全方位", "多维度", "全链路", "深耕", "助力"]
+    }
+  },
+
+  "exclude": [
+    "/\\.claude/",
+    "/\\.git/",
+    "/node_modules/",
+    "/site-packages/",
+    "/\\.?venvs?/",
+    "/__pycache__/",
+    "^/private/tmp/",
+    "^/tmp/",
+    "^/private/var/folders/",
+    "^/var/folders/",
+    "/scratchpad/",
+    "/\\.cache/",
+    "/Library/",
+    "(^|/)(CLAUDE|AGENTS|GEMINI|MEMORY)\\.md$",
+    "\\.bak",
+    "_history",
+    "/history/",
+    "(^|/)LICENSE",
+    "(^|/)CHANGELOG",
+    "\\.min\\.",
+    "(^|/)raw[_/-]",
+    "/raw/",
+    "transcript",
+    "原文",
+    "逐字稿",
+    "(?i)(^|[/_.-])(asr|stt|whisper)([/_.-]|$)",
+    "(?i)(^|/)voice_[^/]*\\.txt$",
+    "(?i)(^|[/_.-])ocr([/_.-]|$)",
+    "\\.orig$",
+    "(?i)[._-](backup|old)\\.(md|markdown|txt|html?)$",
+    "(?i)(^|/)prompts?/",
+    "(?i)(^|/)[^/]*prompt[^/]*\\.(md|txt)$",
+    "(?i)(^|/)turn_\\d+[._]"
+  ]
+}

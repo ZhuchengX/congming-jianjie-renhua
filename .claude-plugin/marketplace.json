@@ -1,0 +1,16 @@
+{
+  "name": "congming-jianjie-renhua",
+  "owner": {
+    "name": "ZhuchengX"
+  },
+  "metadata": {
+    "description": "聪明简洁的人话：照《聪明简洁的沟通》一书的规则写中文的 skill 和自动检查 hook"
+  },
+  "plugins": [
+    {
+      "name": "congming-jianjie-renhua",
+      "source": "./",
+      "description": "聪明简洁的人话：照《聪明简洁的沟通》一书的规则写中文：写完 .md、.txt、.html 自动查标题、导言、为什么重要和长度，本轮结束前提醒复核。"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+config.local.json
+__pycache__/
+*.pyc
+.DS_Store
+_work_*/

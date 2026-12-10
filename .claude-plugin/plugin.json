@@ -1,0 +1,18 @@
+{
+  "name": "congming-jianjie-renhua",
+  "version": "1.0.0",
+  "description": "聪明简洁的人话：照《聪明简洁的沟通》一书的规则写中文：写完 .md、.txt、.html 自动查标题、导言、为什么重要和长度，本轮结束前提醒复核。",
+  "author": {
+    "name": "ZhuchengX"
+  },
+  "homepage": "https://github.com/ZhuchengX/congming-jianjie-renhua",
+  "repository": "https://github.com/ZhuchengX/congming-jianjie-renhua",
+  "license": "MIT",
+  "keywords": [
+    "chinese",
+    "writing",
+    "brevity",
+    "hooks",
+    "中文写作"
+  ]
+}
